@@ -208,6 +208,17 @@ impl SimpleNetwork {
 
     /// Read the current recycled transmit buffer status from a
     /// network interface.
+    ///
+    /// Returns the address of a buffer that was passed to [`transmit`] and
+    /// that the network interface no longer uses, or `None` if there is no
+    /// such buffer.
+    ///
+    /// Only use this function with exclusive access to the protocol, e.g. via
+    /// [`boot::open_protocol_exclusive`]. Otherwise, it may take buffers that
+    /// belong to other users of the network interface.
+    ///
+    /// [`boot::open_protocol_exclusive`]: crate::boot::open_protocol_exclusive
+    /// [`transmit`]: Self::transmit
     pub fn get_recycled_transmit_buffer_status(&mut self) -> Result<Option<NonNull<u8>>> {
         let mut tx_buf: *mut c_void = ptr::null_mut();
         // SAFETY: The memory is valid.
@@ -224,6 +235,11 @@ impl SimpleNetwork {
     /// The header of the packet can be filled by the function with the given
     /// parameters, but the buffer must already reserve the space for the
     /// header.
+    ///
+    /// This function does not block: the network interface may still read
+    /// `buffer` after it returns. Recycle transmitted buffers regularly with
+    /// [`get_recycled_transmit_buffer_status`], as the network interface
+    /// stops transmitting when it cannot store more recycled buffers.
     ///
     /// # Arguments
     /// - `header_size`: The size in bytes of the media header to be filled by
@@ -242,8 +258,16 @@ impl SimpleNetwork {
     ///   [IANA IEEE 802 Numbers][ethertype] for examples. Typically, this is
     ///   `0x0800` (IPv4) or `0x0806` (ARP).
     ///
+    /// # Safety
+    ///
+    /// If this function succeeds, `buffer` must not be modified or freed until
+    /// [`get_recycled_transmit_buffer_status`] returns its address or until
+    /// [`shutdown`] succeeds, which drops pending transmissions.
+    ///
     /// [ethertype]: https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml#ieee-802-numbers-1
-    pub fn transmit(
+    /// [`get_recycled_transmit_buffer_status`]: Self::get_recycled_transmit_buffer_status
+    /// [`shutdown`]: Self::shutdown
+    pub unsafe fn transmit(
         &self,
         header_size: usize,
         buffer: &mut [u8],
@@ -251,7 +275,8 @@ impl SimpleNetwork {
         dst_addr: Option<EfiMacAddr>,
         protocol: Option<u16>,
     ) -> Result {
-        // SAFETY: The memory is valid.
+        // SAFETY: The pointers are valid for the duration of the call, and the
+        // caller keeps `buffer` valid until the firmware no longer uses it.
         unsafe {
             (self.0.transmit)(
                 ptr::from_ref(&self.0).cast_mut(),

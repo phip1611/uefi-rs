@@ -35,6 +35,9 @@
   attributes can make memory of the running image inaccessible, read-only, or
   non-executable, and clearing them removes protection that other code may rely
   on.
+- **Breaking**: `proto::network::snp::SimpleNetwork::transmit` is now `unsafe`.
+  The network interface may still read the buffer after the function returns,
+  so the caller must keep it valid until it is recycled.
 
 ## Fixed
 
